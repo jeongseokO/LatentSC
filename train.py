@@ -158,6 +158,8 @@ def collate_fn(batch):
     labels = torch.as_tensor([int(l) for l in labels], dtype=torch.long)
     inputs = tokenizer(
         prompts,
+        # The chat template already includes any model-specific BOS token.
+        add_special_tokens=False,
         return_tensors="pt",
         padding=True,
         truncation=True,
