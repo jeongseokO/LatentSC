@@ -222,7 +222,9 @@ def generate_responses(messages, num_return, temperature, max_new_tokens):
         n=num_return,
         seed=args.seed,
     )
-    outputs = llm.generate([prompt_text], sampling_params)
+    # Pass the template's tokens directly so vLLM cannot add a second BOS.
+    prompt = {"prompt_token_ids": tokenizer.encode(prompt_text, add_special_tokens=False)}
+    outputs = llm.generate([prompt], sampling_params)
     return [o.text for o in outputs[0].outputs]
 
 @torch.inference_mode()
@@ -237,8 +239,9 @@ def generate_responses_batch(messages_list, num_return, temperature, max_new_tok
             )
             for msgs in messages_list
         ]
-        inputs = tokenizer(prompt_texts, return_tensors="pt", padding=True).to(device)
-        prompt_lens = inputs["attention_mask"].sum(dim=1).tolist()
+        inputs = tokenizer(prompt_texts, add_special_tokens=False, return_tensors="pt", padding=True).to(device)
+        # Generated tokens start after the entire left-padded input for every row.
+        prompt_len = inputs["input_ids"].shape[1]
 
         out = model.generate(
             input_ids=inputs["input_ids"],
@@ -254,8 +257,7 @@ def generate_responses_batch(messages_list, num_return, temperature, max_new_tok
         responses_by_q = [[] for _ in range(len(messages_list))]
         for idx, seq in enumerate(out):
             src_idx = idx // num_return
-            pl = prompt_lens[src_idx]
-            text = tokenizer.decode(seq[pl:], skip_special_tokens=True)
+            text = tokenizer.decode(seq[prompt_len:], skip_special_tokens=True)
             responses_by_q[src_idx].append(text)
         return responses_by_q
 
@@ -275,7 +277,8 @@ def generate_responses_batch(messages_list, num_return, temperature, max_new_tok
         n=num_return,
         seed=args.seed,
     )
-    outputs = llm.generate(prompt_texts, sampling_params)
+    prompts = [{"prompt_token_ids": ids} for ids in tokenizer(prompt_texts, add_special_tokens=False)["input_ids"]]
+    outputs = llm.generate(prompts, sampling_params)
     return [[o.text for o in out.outputs] for out in outputs]
 
 # ----------------------------------------
